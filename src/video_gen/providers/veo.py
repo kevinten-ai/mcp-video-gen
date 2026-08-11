@@ -10,20 +10,47 @@ import os
 from urllib.parse import urlsplit
 
 import httpx
+
+from ..io_limits import (
+    decode_base64_limited,
+    load_local_bytes,
+    save_new_bytes,
+)
 from . import BaseProvider, VideoResult
 
 # Supported models
 MODELS = {
-    "veo-2.0-generate-001": {"name": "Veo 2", "resolution": "720p", "pricing": "~$0.50/s"},
-    "veo-3.0-generate-001": {"name": "Veo 3", "resolution": "1080p", "pricing": "~$0.75/s"},
-    "veo-3.0-fast-generate-001": {"name": "Veo 3 Fast", "resolution": "1080p", "pricing": "~$0.15/s"},
-    "veo-3.1-generate-001": {"name": "Veo 3.1", "resolution": "4K", "pricing": "~$0.75/s"},
-    "veo-3.1-fast-generate-001": {"name": "Veo 3.1 Fast", "resolution": "1080p", "pricing": "~$0.10/s"},
+    "veo-2.0-generate-001": {
+        "name": "Veo 2",
+        "resolution": "720p",
+        "pricing": "~$0.50/s",
+    },
+    "veo-3.0-generate-001": {
+        "name": "Veo 3",
+        "resolution": "1080p",
+        "pricing": "~$0.75/s",
+    },
+    "veo-3.0-fast-generate-001": {
+        "name": "Veo 3 Fast",
+        "resolution": "1080p",
+        "pricing": "~$0.15/s",
+    },
+    "veo-3.1-generate-001": {
+        "name": "Veo 3.1",
+        "resolution": "4K",
+        "pricing": "~$0.75/s",
+    },
+    "veo-3.1-fast-generate-001": {
+        "name": "Veo 3.1 Fast",
+        "resolution": "1080p",
+        "pricing": "~$0.10/s",
+    },
 }
 
 DEFAULT_MODEL = os.getenv("VEO_MODEL", "veo-3.1-fast-generate-001")
 GCS_BUCKET = os.getenv("VEO_GCS_BUCKET", "")
 MAX_REFERENCE_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_INLINE_VIDEO_BYTES = 512 * 1024 * 1024
 
 
 def _is_safe_remote_image_url(url: str) -> bool:
@@ -106,11 +133,19 @@ class VeoProvider(BaseProvider):
                         content_length = resp.headers.get("content-length")
                         if content_length:
                             try:
-                                if not 0 <= int(content_length) <= MAX_REFERENCE_IMAGE_BYTES:
+                                if (
+                                    not 0
+                                    <= int(content_length)
+                                    <= MAX_REFERENCE_IMAGE_BYTES
+                                ):
                                     return None
                             except ValueError:
                                 return None
-                        mime = resp.headers.get("content-type", "image/png").split(";", 1)[0].strip()
+                        mime = (
+                            resp.headers.get("content-type", "image/png")
+                            .split(";", 1)[0]
+                            .strip()
+                        )
                         if not mime.startswith("image/"):
                             return None
                         chunks = []
@@ -129,10 +164,20 @@ class VeoProvider(BaseProvider):
             else:
                 # Local file path
                 path = Path(image_url)
-                if path.is_file() and path.stat().st_size <= MAX_REFERENCE_IMAGE_BYTES:
-                    img_b64 = base64.b64encode(path.read_bytes()).decode()
-                    mime = "image/jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else "image/png"
-                    return {"bytesBase64Encoded": img_b64, "mimeType": mime}
+                image_bytes = load_local_bytes(
+                    image_url,
+                    max_bytes=MAX_REFERENCE_IMAGE_BYTES,
+                    allowed_suffixes={".jpg", ".jpeg", ".png", ".webp"},
+                    label="Reference image",
+                )
+                img_b64 = base64.b64encode(image_bytes).decode()
+                mime = {
+                    ".jpg": "image/jpeg",
+                    ".jpeg": "image/jpeg",
+                    ".png": "image/png",
+                    ".webp": "image/webp",
+                }[path.suffix.lower()]
+                return {"bytesBase64Encoded": img_b64, "mimeType": mime}
         except Exception:
             pass
         return None
@@ -182,7 +227,8 @@ class VeoProvider(BaseProvider):
             authed_url, headers = _get_auth(url)
         except Exception as e:
             return VideoResult(
-                task_id="", status="failed",
+                task_id="",
+                status="failed",
                 error=f"Auth failed: {e}. Set GEMINI_API_KEY or run: gcloud auth application-default login",
             )
 
@@ -196,16 +242,24 @@ class VeoProvider(BaseProvider):
             try:
                 data = resp.json()
             except Exception:
-                return VideoResult(task_id="", status="failed", error=f"HTTP {resp.status_code}")
+                return VideoResult(
+                    task_id="", status="failed", error=f"HTTP {resp.status_code}"
+                )
 
             if resp.status_code != 200:
                 msg = data.get("error", {}).get("message", "Unknown error")
-                return VideoResult(task_id="", status="failed", error=f"Veo API error ({resp.status_code}): {msg}")
+                return VideoResult(
+                    task_id="",
+                    status="failed",
+                    error=f"Veo API error ({resp.status_code}): {msg}",
+                )
 
             # Response: {"name": "projects/.../operations/OPERATION_ID"}
             operation_name = data.get("name", "")
             if not operation_name:
-                return VideoResult(task_id="", status="failed", error="No operation name returned")
+                return VideoResult(
+                    task_id="", status="failed", error="No operation name returned"
+                )
 
             return VideoResult(task_id=operation_name, status="processing")
 
@@ -226,7 +280,8 @@ class VeoProvider(BaseProvider):
             authed_url, headers = _get_auth(url)
         except Exception as e:
             return VideoResult(
-                task_id=task_id, status="failed",
+                task_id=task_id,
+                status="failed",
                 error=f"Auth failed: {e}",
             )
 
@@ -240,11 +295,15 @@ class VeoProvider(BaseProvider):
             try:
                 data = resp.json()
             except Exception:
-                return VideoResult(task_id=task_id, status="failed", error=f"HTTP {resp.status_code}")
+                return VideoResult(
+                    task_id=task_id, status="failed", error=f"HTTP {resp.status_code}"
+                )
 
             if resp.status_code != 200:
                 msg = data.get("error", {}).get("message", "Unknown error")
-                return VideoResult(task_id=task_id, status="failed", error=f"Veo query error: {msg}")
+                return VideoResult(
+                    task_id=task_id, status="failed", error=f"Veo query error: {msg}"
+                )
 
             done = data.get("done", False)
             if not done:
@@ -257,24 +316,44 @@ class VeoProvider(BaseProvider):
             if not videos:
                 filtered = response.get("raiMediaFilteredCount", 0)
                 if filtered:
-                    return VideoResult(task_id=task_id, status="failed", error=f"Video blocked by safety filter ({filtered} filtered)")
-                return VideoResult(task_id=task_id, status="failed", error="No video in response")
+                    return VideoResult(
+                        task_id=task_id,
+                        status="failed",
+                        error=f"Video blocked by safety filter ({filtered} filtered)",
+                    )
+                return VideoResult(
+                    task_id=task_id, status="failed", error="No video in response"
+                )
 
             video = videos[0]
 
             # GCS mode: return gcsUri as video_url
             if "gcsUri" in video:
-                return VideoResult(task_id=task_id, status="success", video_url=video["gcsUri"])
+                return VideoResult(
+                    task_id=task_id, status="success", video_url=video["gcsUri"]
+                )
 
             # Base64 mode: decode and save locally
             if "bytesBase64Encoded" in video:
-                video_bytes = base64.b64decode(video["bytesBase64Encoded"])
-                output_dir = os.getenv("VIDEO_OUTPUT_DIR", os.path.join(os.getcwd(), "output"))
+                video_bytes = decode_base64_limited(
+                    video["bytesBase64Encoded"],
+                    max_bytes=MAX_INLINE_VIDEO_BYTES,
+                    label="Video",
+                )
+                output_dir = os.getenv(
+                    "VIDEO_OUTPUT_DIR", os.path.join(os.getcwd(), "output")
+                )
                 out = Path(output_dir)
                 out.mkdir(parents=True, exist_ok=True)
-                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
                 filepath = out / f"veo_{timestamp}.mp4"
-                filepath.write_bytes(video_bytes)
-                return VideoResult(task_id=task_id, status="success", video_url=str(filepath))
+                save_new_bytes(filepath, video_bytes, max_bytes=MAX_INLINE_VIDEO_BYTES)
+                return VideoResult(
+                    task_id=task_id, status="success", video_url=str(filepath)
+                )
 
-            return VideoResult(task_id=task_id, status="failed", error="Unknown video format in response")
+            return VideoResult(
+                task_id=task_id,
+                status="failed",
+                error="Unknown video format in response",
+            )

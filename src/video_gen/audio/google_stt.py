@@ -9,11 +9,14 @@ Pricing: ~$0.016/minute. 60 minutes/month free.
 
 from __future__ import annotations
 
-import base64
 import os
-from pathlib import Path
+import base64
 
 import httpx
+
+from ..io_limits import load_local_bytes
+
+MAX_STT_INPUT_BYTES = 10 * 1024 * 1024
 
 
 def _get_api_key() -> str:
@@ -28,11 +31,15 @@ def _get_auth(url: str) -> tuple[str, dict[str, str]]:
     # ADC fallback
     import google.auth
     import google.auth.transport.requests
+
     credentials, _ = google.auth.default(
         scopes=["https://www.googleapis.com/auth/cloud-platform"]
     )
     credentials.refresh(google.auth.transport.requests.Request())
-    return url, {"Authorization": f"Bearer {credentials.token}", "Content-Type": "application/json"}
+    return url, {
+        "Authorization": f"Bearer {credentials.token}",
+        "Content-Type": "application/json",
+    }
 
 
 async def transcribe(
@@ -47,15 +54,19 @@ async def transcribe(
     url = "https://speech.googleapis.com/v1/speech:recognize"
 
     # Load audio file
-    path = Path(audio_path)
-    if not path.exists():
-        return {"transcript": "", "words": [], "error": f"File not found: {audio_path}"}
-
-    audio_bytes = path.read_bytes()
+    try:
+        audio_bytes = load_local_bytes(
+            audio_path,
+            max_bytes=MAX_STT_INPUT_BYTES,
+            allowed_suffixes={".flac", ".mp3", ".ogg", ".wav", ".webm"},
+            label="Audio",
+        )
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        return {"transcript": "", "words": [], "error": str(exc)}
     audio_b64 = base64.b64encode(audio_bytes).decode()
 
     # Detect encoding from extension
-    ext = path.suffix.lower()
+    ext = os.path.splitext(audio_path)[1].lower()
     encoding_map = {
         ".wav": "LINEAR16",
         ".flac": "FLAC",
@@ -97,7 +108,11 @@ async def transcribe(
 
         if resp.status_code != 200:
             msg = data.get("error", {}).get("message", "Unknown error")
-            return {"transcript": "", "words": [], "error": f"STT error ({resp.status_code}): {msg}"}
+            return {
+                "transcript": "",
+                "words": [],
+                "error": f"STT error ({resp.status_code}): {msg}",
+            }
 
         # Parse results
         results = data.get("results", [])
