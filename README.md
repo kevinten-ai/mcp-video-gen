@@ -21,6 +21,17 @@
   <a href="README_CN.md">中文文档</a>
 </p>
 
+> [!IMPORTANT]
+> In the local Codex workspace this repository is retained for compatibility and MCP protocol testing only. Daily video generation uses AnyCap CLI with live model and schema discovery:
+>
+> ```bash
+> anycap video models
+> anycap video models <model> schema --operation generate --mode <mode>
+> anycap video generate --model <model> --mode <mode> --prompt "..." -o output.mp4
+> ```
+>
+> It is not part of the global Codex MCP set or a default `codex-mcp` profile.
+
 ## Features
 
 - **7 video providers** — Volcengine Ark Seedance, DashScope/Wan, Kling, SiliconFlow, Vidu, MiniMax, Google Veo (2/3/3.1)
@@ -31,6 +42,7 @@
 - **Ark migration ready** — Volcengine Ark Seedance is available via `ARK_API_KEY` / `ARK_VIDEO_*`
 - **Provider switching** — choose the best provider per request via `provider` parameter
 - **Auto-download** — generated videos/audio saved to local disk automatically
+- **Bounded media I/O** — streamed downloads, strict Base64 limits, exclusive outputs, and partial-file cleanup
 
 ## Architecture
 
@@ -118,7 +130,7 @@ uv sync --extra gcp  # add this if using Google Veo
 Only configure the providers you want to use. At least one API key is required.
 
 <details>
-<summary><b>Claude Code (CLI) — recommended</b></summary>
+<summary><b>Claude Code compatibility</b></summary>
 
 ```bash
 # Minimal Ark setup
@@ -177,10 +189,22 @@ The assistant will call `generate_video`, wait, then call `query_video_status` t
 ## Tools (7 total)
 
 ### Video
-- **generate_video** — Text-to-video or image-to-video generation. Params: `prompt`, `provider`, `duration` (5/10), `aspect_ratio` (16:9/9:16/1:1), `image_url` (for img2vid, Ark/Veo), `model` (optional provider model ID).
+- **generate_video** — Text-to-video or image-to-video compatibility tool. Params: `prompt` (up to 20,000 characters), `provider`, `duration` (1-10, provider-dependent), `aspect_ratio` (16:9/9:16/1:1), `image_url` (for img2vid, Ark/Veo), `model` (validated against the provider catalog when available).
 - **query_video_status** — Poll generation status and auto-download. Params: `task_id`, `provider`.
 
 For Veo image-to-video, reference images may be local files, `gs://` URIs, or public HTTP(S) URLs. Localhost, `.local`, and private/loopback IP-literal URLs are rejected, remote TLS certificates are verified, and reference images are limited to 20 MiB.
+
+### Local safety boundaries
+
+| Boundary | Limit | Behavior |
+|---|---:|---|
+| Remote video/audio download | 512 MiB | Streamed to a new file; partial files removed |
+| Veo inline Base64 video | 512 MiB decoded | Encoded size checked before strict decoding |
+| Inline generated audio | 50 MiB | Saved exclusively as MP3/WAV |
+| Veo reference image | 20 MiB | Local and remote size checked |
+| STT local input | 10 MiB | Explicit FLAC/MP3/OGG/WAV/WebM allowlist |
+
+Output names include microseconds and existing files are never overwritten. These are local safety bounds, independent of provider limits.
 
 ### Audio
 - **generate_speech** — Text-to-speech. Params: `text`, `provider` (minimax/google-tts), `voice_id`, `speed` (0.5-2.0).

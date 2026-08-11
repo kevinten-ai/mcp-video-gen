@@ -21,6 +21,17 @@
   <a href="README.md">English</a>
 </p>
 
+> [!IMPORTANT]
+> 在本机 Codex 工作区中，本项目只保留用于兼容和 MCP 协议测试。日常视频生成统一使用 AnyCap CLI，并先查询实时模型和 Schema：
+>
+> ```bash
+> anycap video models
+> anycap video models <model> schema --operation generate --mode <mode>
+> anycap video generate --model <model> --mode <mode> --prompt "..." -o output.mp4
+> ```
+>
+> 本服务器不加入 Codex 全局 MCP，也不加入默认 `codex-mcp` profile。
+
 ## 特性
 
 - **7 个视频平台** — 火山方舟 Seedance、通义万相、可灵、硅基流动、Vidu、海螺、Google Veo (2/3/3.1)
@@ -31,6 +42,7 @@
 - **Ark 迁移就绪** — 可用 `ARK_API_KEY` / `ARK_VIDEO_*` 调用火山方舟 Seedance 视频生成
 - **灵活切换** — 通过 `provider` 参数每次请求选择最优平台
 - **自动下载** — 生成的视频/音频自动保存到本地
+- **有界媒体 I/O** — 流式下载、严格 Base64 上限、排他输出和半文件清理
 
 ## 架构图
 
@@ -118,7 +130,7 @@ uv sync --extra gcp  # 使用 Google Veo 时加这个
 只需配置你要使用的平台，至少配置一个。
 
 <details>
-<summary><b>Claude Code（命令行）— 推荐</b></summary>
+<summary><b>Claude Code 兼容配置</b></summary>
 
 ```bash
 # 最简 Ark 配置
@@ -177,10 +189,22 @@ AI 助手会调用 `generate_video`，等待，然后调用 `query_video_status`
 ## 工具说明（共 7 个）
 
 ### 视频
-- **generate_video** — 文生视频或图生视频。参数：`prompt`、`provider`、`duration`（5/10）、`aspect_ratio`（16:9/9:16/1:1）、`image_url`（图生视频，Ark/Veo）、`model`（可选模型 ID）
+- **generate_video** — 文生视频或图生视频兼容工具。参数：`prompt`（最多 20,000 字符）、`provider`、`duration`（1-10，具体由 Provider 决定）、`aspect_ratio`（16:9/9:16/1:1）、`image_url`（图生视频，Ark/Veo）、`model`（有目录时按 Provider 模型目录校验）
 - **query_video_status** — 轮询状态并自动下载。参数：`task_id`、`provider`
 
 Veo 图生视频的参考图可以使用本地文件、`gs://` URI 或公开 HTTP(S) URL。`localhost`、`.local` 以及私有/回环 IP 字面量 URL 会被拒绝，远程连接会校验 TLS 证书，参考图大小上限为 20 MiB。
+
+### 本地安全边界
+
+| 边界 | 上限 | 行为 |
+|---|---:|---|
+| 远程视频/音频下载 | 512 MiB | 流式写入新文件，失败删除半文件 |
+| Veo 内联 Base64 视频 | 解码后 512 MiB | 解码前检查编码长度并严格解码 |
+| 内联生成音频 | 50 MiB | 排他保存为 MP3/WAV |
+| Veo 参考图 | 20 MiB | 本地和远程均检查大小 |
+| STT 本地输入 | 10 MiB | 仅允许 FLAC/MP3/OGG/WAV/WebM |
+
+输出文件名包含微秒，不覆盖已有文件。这些是独立于 Provider 限制的本地安全边界。
 
 ### 音频
 - **generate_speech** — 文字转语音。参数：`text`、`provider`（minimax/google-tts）、`voice_id`、`speed`（0.5-2.0）
