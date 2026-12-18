@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Multi-provider MCP server for AI video, speech, music, and transcription. 7 video providers (including Veo img2vid) + 2 TTS + 2 music + STT under one unified interface.
+Multi-provider MCP server for AI video, speech, music, and transcription. 8 video providers (including Ark, Pixel Router and Veo img2vid) + 2 TTS + 2 music + STT under one unified interface.
 
 ## Architecture
 
@@ -18,7 +18,7 @@ Multi-provider MCP server for AI video, speech, music, and transcription. 7 vide
 - **Veo dual auth**: API key preferred (`?key=`), ADC fallback. Env vars read at call time, not import time.
 - **Optional deps**: `google-auth` is in `[project.optional-dependencies]` under `gcp` extra. Import wrapped in `try/except ImportError`.
 - **Local file detection**: `query_video_status` checks if `video_url` starts with `/` to skip HTTP download (Veo base64 mode saves locally in `query()`)
-- **img2vid**: `BaseProvider.generate()` accepts optional `image_url` param. Only VeoProvider uses it; others ignore.
+- **img2vid**: `BaseProvider.generate()` accepts optional `image_url` param. Ark, Pixel Router and Veo use it. Pixel Router needs a public HTTPS first frame and a positive `PIXEL_ROUTER_MAX_COST` per video.
 - **Veo reference image boundary**: local files, `gs://` URIs, and public HTTP(S) URLs are accepted. Reject localhost, `.local`, and private/loopback IP-literal URLs; verify TLS; cap local/remote images at 20 MiB.
 - **Lyria is synchronous**: Uses `:predict` (not `predictLongRunning`), returns audio inline. Response field is `bytesBase64Encoded` (same as Imagen).
 - **Google TTS requires ADC**: Cloud TTS endpoint rejects Vertex AI API keys. Only registered when `google.auth.default()` succeeds.

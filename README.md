@@ -13,7 +13,7 @@
 
 <p align="center">
   <strong>Multi-provider AI video, speech, music & transcription MCP server.</strong><br>
-  7 video providers + image-to-video + TTS + music + STT — one unified interface.<br>
+  8 video providers + image-to-video + TTS + music + STT — one unified interface.<br>
   Works with Claude Code, Claude Desktop, Cursor, and any MCP-compatible client.
 </p>
 
@@ -23,8 +23,8 @@
 
 ## Features
 
-- **7 video providers** — Volcengine Ark Seedance, DashScope/Wan, Kling, SiliconFlow, Vidu, MiniMax, Google Veo (2/3/3.1)
-- **Image-to-video** — generate videos from reference images (Veo)
+- **8 video providers** — Volcengine Ark Seedance, DashScope/Wan, Kling, SiliconFlow, Vidu, MiniMax, Google Veo (2/3/3.1), Pixel Router
+- **Image-to-video** — generate videos from reference images (Ark, Veo, Pixel Router)
 - **TTS** — text-to-speech via MiniMax (+ Google Chirp 3 HD with ADC)
 - **Music generation** — MiniMax Music + **Google Lyria** (instrumental, ~33s, GCP credits)
 - **Speech-to-text** — transcribe audio with word-level timestamps via Google Chirp 2 (for subtitle generation)
@@ -62,6 +62,7 @@ All video providers use an **async pattern**: submit a generation request, get a
 | **Vidu** (生数科技) | vidu-2.0 | 200 promo credits | 720p | 4s | Short clips |
 | **MiniMax Hailuo** (海螺) | Hailuo 2.3 | Paid | Up to 1080P | 6-10s | Highest quality |
 | **Google Veo** (Vertex AI) | veo-2.0/3.0/3.1 | GCP credits | 720p-4K | 5-8s | Production quality, GCP users |
+| **Pixel Router** | auto or a video model ID | Sandbox samples, prepaid live | Model dependent | Model dependent | Routing within a spending limit |
 
 #### Provider selection guide
 
@@ -127,7 +128,7 @@ claude mcp add -s user mcp-video-gen \
   --env ARK_VIDEO_MODEL=doubao-seedance-2-0-fast-260128 \
   -- uv --directory /path/to/mcp-video-gen run video-gen
 
-# Full (all current providers including Veo)
+# Multiple providers including Veo
 claude mcp add -s user mcp-video-gen \
   --env ARK_API_KEY=your_key \
   --env KLING_ACCESS_KEY=your_ak \
@@ -177,7 +178,7 @@ The assistant will call `generate_video`, wait, then call `query_video_status` t
 ## Tools (7 total)
 
 ### Video
-- **generate_video** — Text-to-video or image-to-video generation. Params: `prompt`, `provider`, `duration` (5/10), `aspect_ratio` (16:9/9:16/1:1), `image_url` (for img2vid, Ark/Veo), `model` (optional provider model ID).
+- **generate_video** — Text-to-video or image-to-video generation. Params: `prompt`, `provider`, `duration` (seconds, model dependent), `aspect_ratio` (16:9/9:16/1:1), `image_url` (for img2vid, Ark/Veo/Pixel Router), `model` (optional provider model ID).
 - **query_video_status** — Poll generation status and auto-download. Params: `task_id`, `provider`.
 
 For Veo image-to-video, reference images may be local files, `gs://` URIs, or public HTTP(S) URLs. Localhost, `.local`, and private/loopback IP-literal URLs are rejected, remote TLS certificates are verified, and reference images are limited to 20 MiB.
@@ -349,6 +350,21 @@ For Veo image-to-video, reference images may be local files, `gs://` URIs, or pu
 
 </details>
 
+<details>
+<summary><b>8. Pixel Router</b></summary>
+
+1. Set `PIXEL_ROUTER_API_KEY` in the MCP server environment with a [dashboard key](https://pixelrouter.ai/dashboard?tab=keys).
+2. Set `PIXEL_ROUTER_MAX_COST` to a positive per-video USD limit, for example `0.75`. A live key (`pr_live_`) permits paid generations up to this amount per request. A sandbox key (`pr_test_`) returns saved samples with simulated charges. In sandbox, omit `image_url` and leave duration at 5.
+3. Call `generate_video` with the following arguments, then pass the returned task ID and `provider: "pixelrouter"` to `query_video_status`.
+
+```json
+{"provider":"pixelrouter","model":"auto","prompt":"A canoe drifts across a calm lake","aspect_ratio":"16:9"}
+```
+
+The provider gets a quote first and pins the selected model for submission. You can also specify a [video model ID](https://pixelrouter.ai/models), such as `alibaba/wan-3-0-video`. For live image-to-video, pass a public HTTPS URL in `image_url` as the first frame. The model must support the frame, duration and aspect ratio together.
+
+</details>
+
 ## Environment Variables
 
 | Variable | Provider | Required |
@@ -358,6 +374,8 @@ For Veo image-to-video, reference images may be local files, `gs://` URIs, or pu
 | `ARK_VIDEO_BASE_URL` | Volcengine Ark Seedance | Optional, default: `https://ark.cn-beijing.volces.com/api/v3` |
 | `ARK_VIDEO_MODEL` | Volcengine Ark Seedance | Optional, default: `doubao-seedance-2-0-fast-260128` |
 | `ARK_VIDEO_RESOLUTION` | Volcengine Ark Seedance | Optional, default: `720p` |
+| `PIXEL_ROUTER_API_KEY` | Pixel Router | Sandbox or live key |
+| `PIXEL_ROUTER_MAX_COST` | Pixel Router | Positive USD limit per generation |
 | `DEFAULT_VIDEO_PROVIDER` | All providers | Optional, default prefers `ark` when configured |
 | `DASHSCOPE_API_KEY` | Wan / DashScope (阿里) | must be configured |
 | `KLING_ACCESS_KEY` | Kling AI (可灵) | |
@@ -421,6 +439,7 @@ src/video_gen/
 │   ├── siliconflow.py     # 硅基流动 SiliconFlow
 │   ├── vidu.py            # 生数 Vidu
 │   ├── minimax.py         # MiniMax 海螺
+│   ├── pixelrouter.py     # Pixel Router video generation
 │   └── veo.py             # Google Veo (Vertex AI, API key + ADC)
 └── audio/
     ├── __init__.py        # BaseTTSProvider + BaseMusicProvider + registry

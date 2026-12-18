@@ -19,6 +19,7 @@ from .providers import (
 from .providers.ark import ArkVideoProvider
 from .providers.kling import KlingProvider
 from .providers.minimax import MiniMaxProvider
+from .providers.pixelrouter import PixelRouterProvider
 from .providers.dashscope import DashScopeProvider
 from .providers.siliconflow import SiliconFlowProvider
 from .providers.vidu import ViduProvider
@@ -87,6 +88,10 @@ def _init_providers() -> None:
             register_provider(_Veo(gcp_project, gcp_region))
         except ImportError:
             pass  # google-auth not installed and no API key fallback possible
+
+    pixel_router_key = os.getenv("PIXEL_ROUTER_API_KEY", "").strip()
+    if pixel_router_key:
+        register_provider(PixelRouterProvider(pixel_router_key))
 
     # Audio providers (TTS + Music)
     if minimax_key:
@@ -164,7 +169,7 @@ def _default_provider_name() -> str | None:
     preferred = os.getenv("DEFAULT_VIDEO_PROVIDER", "")
     if preferred in providers:
         return preferred
-    for name in ("ark", "dashscope", "kling", "siliconflow", "vidu", "minimax", "veo"):
+    for name in ("ark", "dashscope", "kling", "siliconflow", "vidu", "minimax", "veo", "pixelrouter"):
         if name in providers:
             return name
     return None
@@ -212,7 +217,7 @@ async def handle_list_tools() -> list[types.Tool]:
     tools = [
         types.Tool(
             name="generate_video",
-            description=f"Generate a video from a text prompt (text-to-video) or from an image + prompt (image-to-video, ark/veo). Available providers: {', '.join(provider_names) or 'none configured'}. Default: {default or 'none'}.",
+            description=f"Generate a video from a text prompt (text-to-video) or from an image + prompt (image-to-video, ark/veo/pixelrouter). Available providers: {', '.join(provider_names) or 'none configured'}. Default: {default or 'none'}.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -227,11 +232,11 @@ async def handle_list_tools() -> list[types.Tool]:
                     },
                     "image_url": {
                         "type": "string",
-                        "description": "Reference image for image-to-video generation (ark/veo). Accepts: local file path, HTTP URL, or gs:// URI. Optional.",
+                        "description": "Optional first frame. Pixel Router needs a public HTTPS image URL. Ark accepts an image URL. Veo also accepts local files and gs:// URIs.",
                     },
                     "duration": {
                         "type": "integer",
-                        "description": "Video duration in seconds (5 or 10). Default: 5",
+                        "description": "Video duration in seconds. Supported lengths depend on provider and model. Default: 5",
                         "default": 5,
                     },
                     "aspect_ratio": {
