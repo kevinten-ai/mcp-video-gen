@@ -13,7 +13,7 @@
 
 <p align="center">
   <strong>多平台 AI 视频、语音、音乐、转录 MCP 服务器。</strong><br>
-  7 个视频平台 + 图生视频 + TTS + 音乐 + 语音转文字，统一接口。<br>
+  8 个视频平台 + 图生视频 + TTS + 音乐 + 语音转文字，统一接口。<br>
   支持 Claude Code、Claude Desktop、Cursor 及所有 MCP 兼容客户端。
 </p>
 
@@ -23,8 +23,8 @@
 
 ## 特性
 
-- **7 个视频平台** — 火山方舟 Seedance、通义万相、可灵、硅基流动、Vidu、海螺、Google Veo (2/3/3.1)
-- **图生视频** — 从参考图片生成视频（Veo）
+- **8 个视频平台** — 火山方舟 Seedance、通义万相、可灵、硅基流动、Vidu、海螺、Google Veo (2/3/3.1)、Pixel Router
+- **图生视频** — 从参考图片生成视频（Ark、Veo、Pixel Router）
 - **语音合成** — MiniMax TTS（+ Google Chirp 3 HD 需 ADC）
 - **音乐生成** — MiniMax Music + **Google Lyria**（纯器乐，~33秒，GCP 赠金）
 - **语音转文字** — Google Chirp 2 转录 + 词级时间戳（字幕生成）
@@ -62,6 +62,7 @@
 | **生数科技** Vidu | vidu-2.0 | 200积分（促销） | 720p | 4秒 | 短视频 |
 | **MiniMax 海螺** Hailuo 2.3 | Hailuo 2.3 | 付费 | 最高1080P | 6-10秒 | 最高画质 |
 | **Google Veo** (Vertex AI) | veo-2.0/3.0/3.1 | GCP 赠金 | 720p-4K | 5-8秒 | 生产环境、GCP 用户 |
+| **Pixel Router** | auto 或视频模型 ID | 沙盒样片，正式环境预付费 | 取决于模型 | 取决于模型 | 在预算内自动选择模型 |
 
 #### 平台选择指南
 
@@ -127,7 +128,7 @@ claude mcp add -s user mcp-video-gen \
   --env ARK_VIDEO_MODEL=doubao-seedance-2-0-fast-260128 \
   -- uv --directory /path/to/mcp-video-gen run video-gen
 
-# 完整（含当前全部 provider 与 Veo）
+# 多平台配置（含 Veo）
 claude mcp add -s user mcp-video-gen \
   --env ARK_API_KEY=你的key \
   --env KLING_ACCESS_KEY=你的ak \
@@ -177,7 +178,7 @@ AI 助手会调用 `generate_video`，等待，然后调用 `query_video_status`
 ## 工具说明（共 7 个）
 
 ### 视频
-- **generate_video** — 文生视频或图生视频。参数：`prompt`、`provider`、`duration`（5/10）、`aspect_ratio`（16:9/9:16/1:1）、`image_url`（图生视频，Ark/Veo）、`model`（可选模型 ID）
+- **generate_video** — 文生视频或图生视频。参数：`prompt`、`provider`、`duration`（秒，取决于模型）、`aspect_ratio`（16:9/9:16/1:1）、`image_url`（图生视频，Ark/Veo/Pixel Router）、`model`（可选模型 ID）
 - **query_video_status** — 轮询状态并自动下载。参数：`task_id`、`provider`
 
 Veo 图生视频的参考图可以使用本地文件、`gs://` URI 或公开 HTTP(S) URL。`localhost`、`.local` 以及私有/回环 IP 字面量 URL 会被拒绝，远程连接会校验 TLS 证书，参考图大小上限为 20 MiB。
@@ -193,6 +194,18 @@ Veo 图生视频的参考图可以使用本地文件、`gs://` URI 或公开 HTT
 - **list_providers** — 列出所有已配置的视频、语音、音乐、转录平台和默认视频模型
 - **resources** — 读取 `providers://models/<provider>` 查看平台模型目录和可用模型 ID
 
+### Pixel Router
+
+在 MCP 服务器环境中设置 [API 密钥](https://pixelrouter.ai/dashboard?tab=keys) `PIXEL_ROUTER_API_KEY` 和单次生成的美元费用上限 `PIXEL_ROUTER_MAX_COST`（必须为正数，例如 `0.75`）。正式密钥（`pr_live_`）使用预付余额，沙盒密钥（`pr_test_`）仅返回预制样片并模拟扣费。沙盒中请省略 `image_url`，时长保留默认值 5 秒。
+
+调用 `generate_video` 时可传入以下参数。随后用返回的任务 ID 和 `provider: "pixelrouter"` 调用 `query_video_status`。
+
+```json
+{"provider":"pixelrouter","model":"auto","prompt":"一艘独木舟漂过平静的湖面","aspect_ratio":"16:9"}
+```
+
+服务会先获取报价，再使用选定的模型提交任务。也可指定[视频模型 ID](https://pixelrouter.ai/models)，如 `alibaba/wan-3-0-video`。正式环境支持使用公开的 HTTPS 图片链接作为首帧，填入 `image_url` 即可。所选模型需同时支持首帧、时长和宽高比。
+
 ## 环境变量
 
 | 变量 | 平台 | 说明 |
@@ -202,6 +215,8 @@ Veo 图生视频的参考图可以使用本地文件、`gs://` URI 或公开 HTT
 | `ARK_VIDEO_BASE_URL` | 火山方舟 Seedance | 可选，默认 `https://ark.cn-beijing.volces.com/api/v3` |
 | `ARK_VIDEO_MODEL` | 火山方舟 Seedance | 可选，默认 `doubao-seedance-2-0-fast-260128` |
 | `ARK_VIDEO_RESOLUTION` | 火山方舟 Seedance | 可选，默认 `720p` |
+| `PIXEL_ROUTER_API_KEY` | Pixel Router | 沙盒或正式密钥 |
+| `PIXEL_ROUTER_MAX_COST` | Pixel Router | 单次生成的美元费用上限，必须为正数 |
 | `DEFAULT_VIDEO_PROVIDER` | 所有视频平台 | 可选，配置 Ark 时默认优先 `ark` |
 | `DASHSCOPE_API_KEY` | 阿里通义万相 | 一个平台 |
 | `KLING_ACCESS_KEY` | 可灵 | |
@@ -255,6 +270,7 @@ src/video_gen/
 │   ├── siliconflow.py     # 硅基流动 SiliconFlow
 │   ├── vidu.py            # 生数 Vidu
 │   ├── minimax.py         # MiniMax 海螺
+│   ├── pixelrouter.py     # Pixel Router 视频生成
 │   └── veo.py             # Google Veo (Vertex AI, API Key + ADC)
 └── audio/
     ├── __init__.py        # TTS/音乐 基类 + 注册机制
